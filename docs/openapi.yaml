@@ -1,32 +1,832 @@
 # Especificación OpenAPI 3.0 — EduMentor Hub (REQ-03, responsable: Dev 3)
-# Plantilla inicial: se completa endpoint por endpoint a medida que se definen los REQ.
+# Validar pegando el archivo en https://editor.swagger.io
 openapi: 3.0.3
 info:
   title: EduMentor Hub API
-  version: 0.0.1
-  description: API REST de tutorías académicas entre pares y gestión docente.
+  version: 1.0.0
+  description: |
+    API REST de tutorías académicas entre pares (UCR, IF0009 Desarrollo de Software IV).
+
+    - Autenticación con JWT: `Authorization: Bearer <token>` (se obtiene en `POST /auth/login`).
+    - Todos los errores siguen RFC 7807 (`application/problem+json`) con `title`, `status`, `detail` e `instance`.
+    - Fechas y horas en ISO-8601 sin zona horaria (hora de Costa Rica), por ejemplo `2026-11-25T15:00:00`.
 servers:
   - url: http://localhost:8080/api
+    description: Ejecución local
+security:
+  - bearerAuth: []
 tags:
   - name: Auth
+    description: Registro e inicio de sesión
   - name: Materias
+    description: Catálogo de asignaturas (administra el COORDINADOR)
+  - name: Tutores
+    description: Catálogo público de tutores y sus reseñas
   - name: Disponibilidad
+    description: Bloques semanales de disponibilidad del tutor
   - name: Sesiones
+    description: Ciclo de vida de las sesiones de tutoría
   - name: Recursos
+    description: Materiales compartidos dentro de una sesión
   - name: Evaluaciones
-paths: {}
+    description: Calificación de la sesión y promedio del tutor
+
+paths:
+  # ============================== AUTH ==============================
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Registrar una cuenta (solo ESTUDIANTE o TUTOR)
+      operationId: registrar
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegistroRequest' }
+      responses:
+        '201':
+          description: Usuario creado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UsuarioResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Iniciar sesión y obtener el token JWT
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Credenciales correctas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  # ============================== MATERIAS ==============================
+  /materias:
+    get:
+      tags: [Materias]
+      summary: Listar materias (público)
+      operationId: listarMaterias
+      security: []
+      responses:
+        '200':
+          description: Materias ordenadas por nombre
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/MateriaResponse' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [Materias]
+      summary: Crear materia (COORDINADOR)
+      operationId: crearMateria
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MateriaRequest' }
+      responses:
+        '201':
+          description: Materia creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MateriaResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /materias/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    get:
+      tags: [Materias]
+      summary: Obtener una materia (público)
+      operationId: obtenerMateria
+      security: []
+      responses:
+        '200':
+          description: Materia encontrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MateriaResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [Materias]
+      summary: Actualizar materia (COORDINADOR)
+      operationId: actualizarMateria
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MateriaRequest' }
+      responses:
+        '200':
+          description: Materia actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MateriaResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [Materias]
+      summary: Eliminar materia (COORDINADOR)
+      description: Si la materia ya tiene sesiones registradas responde 409.
+      operationId: eliminarMateria
+      responses:
+        '204':
+          description: Materia eliminada
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  # ============================== TUTORES ==============================
+  /tutores:
+    get:
+      tags: [Tutores]
+      summary: Listar tutores con su promedio (público)
+      operationId: listarTutores
+      security: []
+      responses:
+        '200':
+          description: Tutores ordenados de mayor a menor promedio
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TutorResponse' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /tutores/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    get:
+      tags: [Tutores]
+      summary: Obtener un tutor (público)
+      operationId: obtenerTutor
+      security: []
+      responses:
+        '200':
+          description: Tutor encontrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TutorResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /tutores/{tutorId}/evaluaciones:
+    get:
+      tags: [Tutores, Evaluaciones]
+      summary: Reseñas de un tutor (público)
+      operationId: listarEvaluacionesDeTutor
+      security: []
+      parameters:
+        - name: tutorId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Evaluaciones de la más reciente a la más antigua
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/EvaluacionResponse' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  # ============================== DISPONIBILIDAD ==============================
+  /disponibilidades:
+    get:
+      tags: [Disponibilidad]
+      summary: Horario semanal activo de un tutor (público)
+      operationId: listarDisponibilidad
+      security: []
+      parameters:
+        - name: tutorId
+          in: query
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Bloques activos ordenados por día y hora
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DisponibilidadResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [Disponibilidad]
+      summary: Crear un bloque de disponibilidad (TUTOR)
+      operationId: crearDisponibilidad
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DisponibilidadRequest' }
+      responses:
+        '201':
+          description: Bloque creado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DisponibilidadResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /disponibilidades/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    put:
+      tags: [Disponibilidad]
+      summary: Actualizar un bloque propio (TUTOR)
+      operationId: actualizarDisponibilidad
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DisponibilidadRequest' }
+      responses:
+        '200':
+          description: Bloque actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DisponibilidadResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [Disponibilidad]
+      summary: Desactivar un bloque propio (borrado lógico, TUTOR)
+      operationId: desactivarDisponibilidad
+      responses:
+        '204':
+          description: Bloque desactivado
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  # ============================== SESIONES ==============================
+  /sesiones:
+    post:
+      tags: [Sesiones]
+      summary: Solicitar una sesión (ESTUDIANTE)
+      description: |
+        Queda en estado REQUESTED. Debe ser futura, iniciar y terminar el mismo día
+        y caber completa dentro de un bloque activo del tutor (si no, 422).
+      operationId: solicitarSesion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SolicitudSesionRequest' }
+      responses:
+        '201':
+          description: Solicitud creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SesionResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /sesiones/mias:
+    get:
+      tags: [Sesiones]
+      summary: Sesiones del usuario autenticado
+      description: ESTUDIANTE ve sus solicitudes, TUTOR las que le hicieron y COORDINADOR todas (supervisión).
+      operationId: listarMisSesiones
+      responses:
+        '200':
+          description: Sesiones de la más reciente a la más antigua
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SesionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /sesiones/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    get:
+      tags: [Sesiones]
+      summary: Detalle de una sesión (participantes o COORDINADOR)
+      operationId: obtenerSesion
+      responses:
+        '200':
+          description: Sesión encontrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SesionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /sesiones/{id}/aceptar:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    put:
+      tags: [Sesiones]
+      summary: Aceptar una solicitud (TUTOR) — REQUESTED → CONFIRMED
+      description: Si el tutor o el estudiante ya tienen una sesión CONFIRMED o IN_SESSION que se cruza, la sesión pasa a REJECTED y se responde 409.
+      operationId: aceptarSesion
+      responses:
+        '200':
+          description: Sesión confirmada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SesionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /sesiones/{id}/rechazar:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    put:
+      tags: [Sesiones]
+      summary: Rechazar una solicitud (TUTOR) — REQUESTED → REJECTED
+      operationId: rechazarSesion
+      responses:
+        '200':
+          description: Sesión rechazada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SesionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /sesiones/{id}/cancelar:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    put:
+      tags: [Sesiones]
+      summary: Cancelar una sesión (ESTUDIANTE o TUTOR) — → CANCELLED
+      description: Desde REQUESTED solo el estudiante. Desde CONFIRMED cualquiera de los dos, con al menos 2 horas de anticipación (si no, 422).
+      operationId: cancelarSesion
+      responses:
+        '200':
+          description: Sesión cancelada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SesionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /sesiones/{id}/iniciar:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    put:
+      tags: [Sesiones]
+      summary: Iniciar la sesión (TUTOR) — CONFIRMED → IN_SESSION
+      description: Solo a partir de la fecha y hora pactadas.
+      operationId: iniciarSesion
+      responses:
+        '200':
+          description: Sesión en curso
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SesionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /sesiones/{id}/finalizar:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    put:
+      tags: [Sesiones]
+      summary: Finalizar la sesión con un resumen (TUTOR) — IN_SESSION → COMPLETED
+      operationId: finalizarSesion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FinalizarSesionRequest' }
+      responses:
+        '200':
+          description: Sesión completada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SesionResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  # ============================== RECURSOS ==============================
+  /sesiones/{sesionId}/recursos:
+    parameters:
+      - name: sesionId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Recursos]
+      summary: Listar recursos de una sesión (participantes)
+      operationId: listarRecursos
+      responses:
+        '200':
+          description: Recursos de la sesión
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/RecursoResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [Recursos]
+      summary: Agregar un recurso (participantes)
+      description: Solo en sesiones CONFIRMED, IN_SESSION, COMPLETED o REVIEWED (si no, 422).
+      operationId: agregarRecurso
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecursoRequest' }
+      responses:
+        '201':
+          description: Recurso agregado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecursoResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  # ============================== EVALUACIONES ==============================
+  /sesiones/{id}/evaluacion:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    get:
+      tags: [Evaluaciones]
+      summary: Ver la evaluación de una sesión (participantes)
+      operationId: obtenerEvaluacion
+      responses:
+        '200':
+          description: Evaluación registrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EvaluacionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [Evaluaciones]
+      summary: Evaluar una sesión completada (ESTUDIANTE) — COMPLETED → REVIEWED
+      description: Una sola evaluación por sesión (409 si se repite). Actualiza el promedio acumulado del tutor.
+      operationId: registrarEvaluacion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EvaluacionRequest' }
+      responses:
+        '201':
+          description: Evaluación registrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EvaluacionResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+
+  parameters:
+    IdPath:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+
+  responses:
+    BadRequest:
+      description: Datos inválidos o solicitud mal formada
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ValidationProblemDetail' }
+          example:
+            type: about:blank
+            title: Datos inválidos
+            status: 400
+            detail: Uno o más campos no cumplen las validaciones.
+            instance: /api/materias
+            errors: { codigoMateria: El código debe tener el formato IF0009 }
+    Unauthorized:
+      description: Falta el token, es inválido o las credenciales son incorrectas
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+          example:
+            type: about:blank
+            title: No autenticado
+            status: 401
+            detail: Debe iniciar sesión y enviar un token válido.
+            instance: /api/sesiones/mias
+    Forbidden:
+      description: El rol o el usuario no tiene permiso sobre el recurso
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+          example:
+            type: about:blank
+            title: Acceso denegado
+            status: 403
+            detail: Su rol no tiene permiso para realizar esta operación.
+            instance: /api/materias
+    NotFound:
+      description: El recurso no existe
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+          example:
+            type: about:blank
+            title: Recurso no encontrado
+            status: 404
+            detail: No existe la sesión con id 99
+            instance: /api/sesiones/99
+    Conflict:
+      description: Dato duplicado, evaluación repetida o traslape de horario
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+          example:
+            type: about:blank
+            title: Conflicto
+            status: 409
+            detail: El horario se cruza con otra sesión confirmada del tutor o del estudiante; la solicitud fue rechazada
+            instance: /api/sesiones/5/aceptar
+    UnprocessableEntity:
+      description: Regla de negocio no cumplida
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+          example:
+            type: about:blank
+            title: Regla de negocio no cumplida
+            status: 422
+            detail: La cancelación requiere al menos 2 horas de anticipación
+            instance: /api/sesiones/5/cancelar
+    InternalError:
+      description: Error inesperado del servidor
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+          example:
+            type: about:blank
+            title: Error interno
+            status: 500
+            detail: Ocurrió un error inesperado. Intente de nuevo más tarde.
+            instance: /api/tutores
+
   schemas:
+    # ---------------- Enums ----------------
+    Rol:
+      type: string
+      enum: [ESTUDIANTE, TUTOR, COORDINADOR]
+    EstadoTutoria:
+      type: string
+      enum: [REQUESTED, CONFIRMED, REJECTED, CANCELLED, IN_SESSION, COMPLETED, REVIEWED]
+    Modalidad:
+      type: string
+      enum: [VIRTUAL, PRESENCIAL]
+    DiaSemana:
+      type: string
+      enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY]
+
+    # ---------------- Errores RFC 7807 ----------------
     ProblemDetail:
       type: object
       description: Error conforme a RFC 7807
+      required: [title, status, detail, instance]
       properties:
+        type: { type: string, example: about:blank }
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
         instance: { type: string }
+    ValidationProblemDetail:
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetail'
+        - type: object
+          properties:
+            errors:
+              type: object
+              description: Mensaje de error por campo
+              additionalProperties: { type: string }
+
+    # ---------------- Auth ----------------
+    RegistroRequest:
+      type: object
+      required: [carne, email, password, nombre, apellido, rol]
+      properties:
+        carne: { type: string, maxLength: 20, example: C20003 }
+        email: { type: string, format: email, maxLength: 150, example: sofia@ucr.ac.cr }
+        password: { type: string, minLength: 8, maxLength: 72, example: Test1234! }
+        nombre: { type: string, maxLength: 100, example: Sofía }
+        apellido: { type: string, maxLength: 100, example: Quesada }
+        rol:
+          allOf:
+            - $ref: '#/components/schemas/Rol'
+          description: Solo ESTUDIANTE o TUTOR (COORDINADOR responde 422)
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: estudiante1@ucr.ac.cr }
+        password: { type: string, example: Test1234! }
+    AuthResponse:
+      type: object
+      properties:
+        token: { type: string, example: eyJhbGciOiJIUzI1NiJ9... }
+        tipo: { type: string, example: Bearer }
+        usuarioId: { type: integer, format: int64, example: 4 }
+        nombre: { type: string, example: Ana }
+        rol: { $ref: '#/components/schemas/Rol' }
+    UsuarioResponse:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        carne: { type: string }
+        email: { type: string }
+        nombre: { type: string }
+        apellido: { type: string }
+        rol: { $ref: '#/components/schemas/Rol' }
+
+    # ---------------- Materias y tutores ----------------
+    MateriaRequest:
+      type: object
+      required: [codigoMateria, nombreMateria, carrera, creditos]
+      properties:
+        codigoMateria: { type: string, pattern: '^[A-Z]{2,4}[0-9]{3,4}$', example: IF0009 }
+        nombreMateria: { type: string, maxLength: 150, example: Desarrollo de Software IV }
+        carrera: { type: string, maxLength: 100, example: Informática Empresarial }
+        creditos: { type: integer, minimum: 1, maximum: 10, example: 4 }
+    MateriaResponse:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        codigoMateria: { type: string }
+        nombreMateria: { type: string }
+        carrera: { type: string }
+        creditos: { type: integer }
+    TutorResponse:
+      type: object
+      properties:
+        id: { type: integer, format: int64, example: 2 }
+        nombre: { type: string, example: Luis }
+        apellido: { type: string, example: Rojas }
+        promedioCalificacion: { type: number, format: double, example: 4.5 }
+        totalEvaluaciones: { type: integer, example: 6 }
+
+    # ---------------- Disponibilidad ----------------
+    DisponibilidadRequest:
+      type: object
+      required: [diaSemana, horaInicio, horaFin]
+      properties:
+        diaSemana: { $ref: '#/components/schemas/DiaSemana' }
+        horaInicio: { type: string, pattern: '^\d{2}:\d{2}(:\d{2})?$', example: '13:00' }
+        horaFin: { type: string, pattern: '^\d{2}:\d{2}(:\d{2})?$', example: '17:00' }
+    DisponibilidadResponse:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        tutorId: { type: integer, format: int64 }
+        diaSemana: { $ref: '#/components/schemas/DiaSemana' }
+        horaInicio: { type: string, example: '13:00:00' }
+        horaFin: { type: string, example: '17:00:00' }
+        estaActivo: { type: boolean }
+
+    # ---------------- Sesiones ----------------
+    SolicitudSesionRequest:
+      type: object
+      required: [tutorId, materiaId, fechaHora, duracionMinutos, modalidad]
+      properties:
+        tutorId: { type: integer, format: int64, example: 2 }
+        materiaId: { type: integer, format: int64, example: 3 }
+        fechaHora: { type: string, format: date-time, example: '2026-11-25T15:00:00' }
+        duracionMinutos: { type: integer, minimum: 30, maximum: 180, example: 60 }
+        modalidad: { $ref: '#/components/schemas/Modalidad' }
+    FinalizarSesionRequest:
+      type: object
+      required: [resumen]
+      properties:
+        resumen: { type: string, maxLength: 1000, example: Repasamos JPA y relaciones @ManyToOne. }
+    SesionResponse:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        estudianteId: { type: integer, format: int64 }
+        estudianteNombre: { type: string, example: Ana Mora }
+        tutorId: { type: integer, format: int64 }
+        tutorNombre: { type: string, example: Luis Rojas }
+        materiaId: { type: integer, format: int64 }
+        materiaCodigo: { type: string, example: IF0009 }
+        materiaNombre: { type: string, example: Desarrollo de Software IV }
+        fechaHora: { type: string, format: date-time }
+        fechaHoraFin: { type: string, format: date-time }
+        duracionMinutos: { type: integer }
+        estado: { $ref: '#/components/schemas/EstadoTutoria' }
+        modalidad: { $ref: '#/components/schemas/Modalidad' }
+        resumenTrabajo: { type: string, nullable: true }
+
+    # ---------------- Recursos ----------------
+    RecursoRequest:
+      type: object
+      required: [titulo, urlRecurso]
+      properties:
+        titulo: { type: string, maxLength: 150, example: Guía oficial de Spring Data JPA }
+        urlRecurso: { type: string, format: uri, maxLength: 500, example: 'https://spring.io/projects/spring-data-jpa' }
+        tipoArchivo: { type: string, maxLength: 50, nullable: true, example: Enlace }
+    RecursoResponse:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        sesionId: { type: integer, format: int64 }
+        titulo: { type: string }
+        urlRecurso: { type: string }
+        tipoArchivo: { type: string, nullable: true }
+
+    # ---------------- Evaluaciones ----------------
+    EvaluacionRequest:
+      type: object
+      required: [calificacionEstrellas]
+      properties:
+        calificacionEstrellas: { type: integer, minimum: 1, maximum: 5, example: 5 }
+        comentario: { type: string, maxLength: 500, nullable: true, example: Explicó con mucha claridad. }
+    EvaluacionResponse:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        sesionId: { type: integer, format: int64 }
+        calificacionEstrellas: { type: integer }
+        comentario: { type: string, nullable: true }
+        fechaEvaluacion: { type: string, format: date-time }
