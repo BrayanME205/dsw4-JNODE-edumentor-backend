@@ -772,7 +772,7 @@ components:
       properties:
         tutorId: { type: integer, format: int64, example: 2 }
         materiaId: { type: integer, format: int64, example: 3 }
-        fechaHora: { type: string, format: date-time, example: '2026-11-25T15:00:00' }
+        fechaHora: { type: string, example: '2026-11-25T15:00:00' }
         duracionMinutos: { type: integer, minimum: 30, maximum: 180, example: 60 }
         modalidad: { $ref: '#/components/schemas/Modalidad' }
     FinalizarSesionRequest:
@@ -791,8 +791,8 @@ components:
         materiaId: { type: integer, format: int64 }
         materiaCodigo: { type: string, example: IF0009 }
         materiaNombre: { type: string, example: Desarrollo de Software IV }
-        fechaHora: { type: string, format: date-time }
-        fechaHoraFin: { type: string, format: date-time }
+        fechaHora: { type: string }
+        fechaHoraFin: { type: string }
         duracionMinutos: { type: integer }
         estado: { $ref: '#/components/schemas/EstadoTutoria' }
         modalidad: { $ref: '#/components/schemas/Modalidad' }
@@ -829,4 +829,4 @@ components:
         sesionId: { type: integer, format: int64 }
         calificacionEstrellas: { type: integer }
         comentario: { type: string, nullable: true }
-        fechaEvaluacion: { type: string, format: date-time }
+        fechaEvaluacion: { type: string }
